@@ -1,0 +1,39 @@
+name: CP386 Node.js #68327 proxyEnv SNI validation
+on:
+  push:
+    branches: [lab/cp386-proxy-sni-68327]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test-proxy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install lld and ninja-build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld ninja-build
+      - name: Configure and build Node (gcc + lld + ninja, minimal features for client-proxy)
+        env:
+          LDFLAGS: -fuse-ld=lld
+        run: |
+          ./configure --ninja --without-intl --without-inspector --without-node-snapshot --without-amaro --without-npm
+          ninja -C out/Release node
+          ln -sf out/Release/node node
+      - name: Run new SNI test directly
+        run: |
+          ./out/Release/node test/client-proxy/test-https-proxy-sni.mjs
+      - name: Run full client-proxy test suite
+        run: |
+          python3 tools/test.py -J client-proxy
+      - name: Syntax check modified JS files
+        run: |
+          ./out/Release/node --check lib/internal/http.js
+          ./out/Release/node --check test/client-proxy/test-https-proxy-sni.mjs
