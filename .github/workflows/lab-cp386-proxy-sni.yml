@@ -1,4 +1,4 @@
-name: CP386 Node.js #68327 proxyEnv SNI validation
+name: CP386 Node.js #68327 proxyEnv SNI validation (ccache)
 on:
   push:
     branches: [lab/cp386-proxy-sni-68327]
@@ -10,23 +10,38 @@ permissions:
 jobs:
   build-and-test-proxy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Install lld and ninja-build
+      - name: Install lld, ninja-build, and ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y lld ninja-build
-      - name: Configure and build Node (gcc + lld + ninja, minimal features for client-proxy)
+          sudo apt-get install -y lld ninja-build ccache
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: node-68327-ccache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            node-68327-ccache-${{ runner.os }}-
+          save-always: true
+      - name: Configure and build Node (ccache + lld + ninja, minimal features)
         env:
+          CC: ccache gcc
+          CXX: ccache g++
+          CCACHE_DIR: /home/runner/.cache/ccache
+          CCACHE_MAXSIZE: 4G
+          CCACHE_COMPRESS: "1"
           LDFLAGS: -fuse-ld=lld
         run: |
-          ./configure --ninja --without-intl --without-inspector --without-node-snapshot --without-amaro --without-npm
+          ccache -z
+          ./configure --ninja --without-intl --without-inspector --without-node-snapshot --without-amaro --without-npm --without-corepack
           ninja -C out/Release node
           ln -sf out/Release/node node
+          ccache -s
       - name: Run new SNI test directly
         run: |
           ./out/Release/node test/client-proxy/test-https-proxy-sni.mjs
